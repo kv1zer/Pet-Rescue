@@ -1,0 +1,17 @@
+/Library/
+/Logs/
+/Temp/
+/Builds/
+/Build/
+/obj/
+/UserSettings/
+/.vs/
+/.plastic/
+/Assets/_Recovery*
+*.sln
+*.csproj
+*.keystore
+*.jks
+*.apk
+*.aab
+.env

@@ -1,0 +1,98 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 88500cea227818d4aa44ca0d76b1181a, type: 3}
+  m_Name: PetCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::PetRescue.PetCatalog
+  sketchMaterial: {fileID: 2100000, guid: 263db66c913b58b4db0af08b45aa663d, type: 2}
+  pets:
+  - species: 0
+    prefab: {fileID: 2629182449500102118, guid: 15ca4494f24bf9741a48b37ec2c4c632, type: 3}
+    scale: 0.42
+    tint: {r: 1, g: 1, b: 1, a: 1}
+  - species: 1
+    prefab: {fileID: 6397291155531275063, guid: 44a0de0f766c9634eb66f1d56b7edc9d, type: 3}
+    scale: 0.8
+    tint: {r: 1, g: 1, b: 1, a: 1}
+  - species: 4
+    prefab: {fileID: 6788538757290762323, guid: ad4137f595ec8e2449cacca9df7d3735, type: 3}
+    scale: 0.28
+    tint: {r: 1, g: 1, b: 1, a: 1}
+  - species: 5
+    prefab: {fileID: 6842458599697738422, guid: cefda5744f2acb54d8f08973a10bee1e, type: 3}
+    scale: 0.32
+    tint: {r: 1, g: 1, b: 1, a: 1}
+  - species: 2
+    prefab: {fileID: 5279811246306103102, guid: 252ba5fa5d8167e42af72cf97baa830e, type: 3}
+    scale: 0.3
+    tint: {r: 1, g: 1, b: 1, a: 1}
+  - species: 3
+    prefab: {fileID: 4950779065795438720, guid: 8cb75dc2fdd63734988b8358f1314d25, type: 3}
+    scale: 0.35
+    tint: {r: 1, g: 1, b: 1, a: 1}
+  - species: 6
+    prefab: {fileID: 7153141402127884706, guid: a4ec793513574cd49719c4055b630e2b, type: 3}
+    scale: 0.38
+    tint: {r: 0.32, g: 0.2, b: 0.55, a: 1}
+  props:
+  - kind: 0
+    displayName: "\u041A\u043E\u0440\u043E\u0431\u043A\u0430"
+    parts:
+    - {fileID: 203720986700967546, guid: 94b03d6e8f0a7a3469424b7f0ad68357, type: 3}
+    scale: 2
+  - kind: 1
+    displayName: "\u041A\u0443\u0441\u0442 \u0432 \u0433\u043E\u0440\u0448\u043A\u0435"
+    parts:
+    - {fileID: 3895689894335650834, guid: c8707c7b758b6b14c8ab381ade425023, type: 3}
+    scale: 1.6
+  - kind: 2
+    displayName: "\u041F\u043E\u0434\u0443\u0448\u043A\u0438"
+    parts:
+    - {fileID: 2457800457890391730, guid: 5e82eb33125b67d43832036ad4d7ae86, type: 3}
+    - {fileID: 5350042031127024210, guid: 7554a86ec30dbb448b0db8e693bf2254, type: 3}
+    - {fileID: 2457800457890391730, guid: 5e82eb33125b67d43832036ad4d7ae86, type: 3}
+    scale: 3
+  - kind: 3
+    displayName: "\u041A\u0440\u0435\u0441\u043B\u043E"
+    parts:
+    - {fileID: 1250258544513006647, guid: 5c29fca4d1829d74c8149e47f6978235, type: 3}
+    scale: 2.6
+  sounds:
+  - id: tap
+    clip: {fileID: 8300000, guid: ffb159a21c8a04135a5616979c828fab, type: 3}
+    volume: 0.6
+  - id: ping
+    clip: {fileID: 8300000, guid: 0c008ee3ee72a4362a35be25fa5de043, type: 3}
+    volume: 0.5
+  - id: reveal
+    clip: {fileID: 8300000, guid: 2c5292ba5cf254919a6b9e2b18e04f49, type: 3}
+    volume: 0.9
+  - id: rescue
+    clip: {fileID: 8300000, guid: 79180f511d89441b9aa23ccae1992fe0, type: 3}
+    volume: 1
+  - id: victory
+    clip: {fileID: 8300000, guid: a0010a1a0c474473b81729eb770c485f, type: 3}
+    volume: 1
+  - id: star
+    clip: {fileID: 8300000, guid: cf6c0e7fbef9449c98a0cdb5ea0c4d9f, type: 3}
+    volume: 0.9
+  - id: fail
+    clip: {fileID: 8300000, guid: dc6614beca09347ec9b258f12d154bdd, type: 3}
+    volume: 0.8
+  - id: pop
+    clip: {fileID: 8300000, guid: 29bde6326b4c34ad8a12da475f79b50a, type: 3}
+    volume: 0.9
+  - id: whoosh
+    clip: {fileID: 8300000, guid: 3becec1909f194046945d85ac1077772, type: 3}
+    volume: 0.8
+  - id: splash
+    clip: {fileID: 8300000, guid: fe0b1f9aeb45b41b089175aeeabd5d95, type: 3}
+    volume: 1

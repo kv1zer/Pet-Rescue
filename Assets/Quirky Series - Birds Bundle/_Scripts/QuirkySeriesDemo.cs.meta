@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: 8b10e60263b62e3439c53ceb2e7a90fa
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 178235
+  packageName: Free Animals - Quirky Series
+  packageVersion: 1.4
+  assetPath: Assets/Quirky Series - Birds Bundle/_Scripts/QuirkySeriesDemo.cs
+  uploadId: 580081
