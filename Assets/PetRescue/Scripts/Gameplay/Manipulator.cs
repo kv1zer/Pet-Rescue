@@ -92,6 +92,8 @@ namespace PetRescue
         void Grab(Vector2 screen)
         {
             var picked = InputUtil.PickObject(game.Cam, screen, 0.05f); // a fat ray: apples are small
+            if (picked != null && !game.Surfaces.CanReach(game.Cam.transform.position, picked.transform.position, 0f))
+                return;
             pressAt = screen;
             pressTime = Time.time;
             dragging = false;
@@ -106,6 +108,8 @@ namespace PetRescue
 
         void Move(Vector3 target)
         {
+            if (!game.Surfaces.IsOverSurface(target) || !game.Surfaces.CanReach(held.transform.position, target, held.Radius))
+                return;
             var delta = target - held.transform.position;
             held.transform.position = target;
             if (held.Occupant != null && held.Occupant.State == PetState.Hidden)
@@ -114,6 +118,7 @@ namespace PetRescue
 
         void Resize(float factor)
         {
+            if (held.Kind == PropKind.Box) return;
             float size = Mathf.Clamp(held.transform.localScale.x * factor, 0.5f, 2f);
             held.Radius *= size / held.transform.localScale.x;
             held.transform.localScale = Vector3.one * size;

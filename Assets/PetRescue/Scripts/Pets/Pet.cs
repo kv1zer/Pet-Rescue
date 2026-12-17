@@ -125,7 +125,8 @@ namespace PetRescue
         public virtual void OnPropPoked() => Model.Squash();
 
         /// <summary>A treat landed nearby.</summary>
-        public virtual void OnTreat(Treat treat) { }
+        public virtual bool AcceptsApple => CountsAsPet;
+        public virtual void OnTreat(Treat treat) => StartAction(GoEat(treat));
 
         protected void LeaveProp()
         {
@@ -182,7 +183,7 @@ namespace PetRescue
             if (Model == null)
                 return;
             Model.Tick(Time.deltaTime);
-            if (State == PetState.Rescued || !Game.IsPlaying)
+            if (State == PetState.Rescued || !Game.IsPlaying || Game.IsPaused)
                 return;
 
             if (Time.time > nextSound)
@@ -225,8 +226,10 @@ namespace PetRescue
         }
 
         /// <summary>Walks (or hops, if the target is higher or lower) to a point at a given speed.</summary>
-        protected IEnumerator WalkTo(Vector3 target, float speed, bool hop = false)
+        protected IEnumerator WalkTo(Vector3 target, float speed, bool hop = false, Treat food = null)
         {
+            if (!Game.Surfaces.IsFreeSpot(target) || !Game.Surfaces.CanReach(transform.position, target, Radius))
+                yield break;
             Vector3 start = transform.position;
             Vector3 flat = new(target.x - start.x, 0f, target.z - start.z);
             float distance = flat.magnitude;
@@ -238,18 +241,40 @@ namespace PetRescue
             Model.Hopping = hop;
             Model.Running = speed > 0.6f;
             var look = Quaternion.LookRotation(flat / distance);
-            for (float t = 0f; t < distance / speed; t += Time.deltaTime)
+            bool followingFood = food != null;
+            bool keepInFrame = InFrame(start);
+            for (float t = 0f; ; t += Time.deltaTime)
             {
-                float k = t * speed / distance;
+                if (followingFood && food == null)
+                    break;
+                float k = Mathf.Min(1f, t * speed / distance);
                 var p = Vector3.Lerp(start, target, k);
+                bool visible = InFrame(p);
+                if (keepInFrame && !visible)
+                    break;
+                keepInFrame |= visible;
                 if (hop)
-                    p.y += Mathf.Sin(k * Mathf.PI) * Mathf.Clamp(distance * 0.6f, 0.08f, 0.25f);
+                {
+                    var peak = p + Vector3.up * (Mathf.Sin(k * Mathf.PI) * 0.09f);
+                    if (InFrame(peak))
+                        p = peak;
+                }
                 transform.SetPositionAndRotation(p, Quaternion.Slerp(transform.rotation, look, Time.deltaTime * 10f));
+                if (k >= 1f)
+                    break;
                 yield return null;
             }
-            transform.position = target;
+            // Settle on the surface if the camera moved during a hop.
+            if (hop && Mathf.Abs(start.y - target.y) < 0.05f)
+            {
+                var feet = transform.position;
+                feet.y = target.y;
+                transform.position = feet;
+            }
             Model.Walking = Model.Hopping = Model.Running = false;
         }
+
+        protected bool InFrame(Vector3 point) => Game.Surfaces.InView(point, Model.Height, Radius);
 
         protected IEnumerator Jump(float height, float duration)
         {
@@ -271,7 +296,14 @@ namespace PetRescue
             Vector3 away = new Vector3(transform.position.x - food.x, 0f, transform.position.z - food.z).normalized;
             if (away == Vector3.zero)
                 away = Vector3.back;
-            yield return WalkTo(food + away * (Model.Radius + 0.06f), EatSpeed);
+            var stop = food + away * (Radius + 0.06f);
+            if (!Game.Surfaces.IsFreeSpot(stop) || !InFrame(stop))
+                stop = food;
+            yield return WalkTo(stop, EatSpeed, food: treat);
+            while (treat != null && !treat.Landed)
+                yield return null;
+            if (Vector3.Distance(transform.position, food) > Radius + 0.09f)
+                yield break;
             if (treat == null || treat.Eaten)
                 yield break;
 

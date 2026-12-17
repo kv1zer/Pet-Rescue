@@ -138,7 +138,8 @@ namespace PetRescue
         {
             var root = new GameObject(kind.ToString());
             root.transform.SetParent(parent, false);
-            root.transform.SetPositionAndRotation(position, rotation);
+            // Measure in local axes before facing the camera.
+            root.transform.SetPositionAndRotation(position, Quaternion.identity);
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
             var prop = root.AddComponent<HidingProp>();
@@ -152,7 +153,13 @@ namespace PetRescue
             {
                 var instance = InstantiateStripped(part, visual);
                 instance.transform.localScale = Vector3.one * entry.scale;
-                instance.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.Euler(0f, Random.Range(-25f, 25f), 0f));
+                instance.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                if (kind == PropKind.Box)
+                {
+                    float width = RendererBounds(instance).size.x;
+                    if (width > 0.001f)
+                        instance.transform.localScale *= 0.35f / width;
+                }
                 var b = RendererBounds(instance);
                 instance.transform.localPosition = Vector3.up * (y - (b.min.y - visual.position.y));
                 y += b.size.y * 0.8f;
@@ -166,6 +173,7 @@ namespace PetRescue
             box.size = bounds.size;
             prop.Radius = Mathf.Max(bounds.extents.x, bounds.extents.z);
             Shadow(root.transform, prop.Radius * 2.4f, 0.35f);
+            root.transform.rotation = rotation;
             return prop;
         }
 

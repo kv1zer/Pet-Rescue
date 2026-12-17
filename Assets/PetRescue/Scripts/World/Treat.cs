@@ -1,51 +1,48 @@
+using System.Collections;
 using UnityEngine;
 
 namespace PetRescue
 {
-    /// <summary>
-    /// An apple thrown onto a surface to lure hiding pets out. It falls with real
-    /// physics (Rigidbody) and lands on the collider of the scanned floor.
-    /// </summary>
     public class Treat : MonoBehaviour
     {
         public bool Eaten { get; private set; }
-
-        /// <summary>Where the apple lands: pets walk here.</summary>
+        public bool Landed { get; private set; }
         public Vector3 Spot { get; private set; }
-
-        bool landed;
 
         public void Drop(Vector3 spot)
         {
             Spot = spot;
-            transform.position = spot + Vector3.up * 0.5f;
             var shape = gameObject.AddComponent<SphereCollider>();
-            shape.center = Vector3.up * 0.035f; // the apple model sits 3.5 cm above its pivot
+            shape.center = Vector3.up * 0.035f;
             shape.radius = 0.037f;
-            var body = gameObject.AddComponent<Rigidbody>();
-            body.mass = 0.2f;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
-            Destroy(gameObject, 25f);
+            StartCoroutine(Land());
         }
 
-        void OnCollisionEnter()
+        // AR meshes can change mid-flight. Land on the selected point without a collider.
+        IEnumerator Land()
         {
-            if (landed)
-                return;
-            landed = true;
-            GetComponent<Rigidbody>().isKinematic = true; // from now on the anchor holds it, not physics
-            GameAudio.Instance.PlayAt("pop", transform.position, 1f);
-            Fx.Puff(transform.position);
-            GameManager.Instance.Anchor(gameObject); // stays put on the real floor
+            const float duration = 0.32f;
+            for (float t = 0; t < duration; t += Time.deltaTime)
+            {
+                float k = t / duration;
+                transform.position = Spot + Vector3.up * (0.32f * (1f - k * k));
+                yield return null;
+            }
+            transform.position = Spot;
+            Landed = true;
+            GameAudio.Instance.PlayAt("pop", Spot, 1f);
+            Fx.Puff(Spot);
+            GameManager.Instance.Anchor(gameObject);
         }
 
         public void Eat()
         {
-            if (Eaten)
+            if (Eaten || !Landed)
                 return;
             Eaten = true;
+            GameManager.Instance.AppleEaten(this);
             Fx.Puff(transform.position);
-            Destroy(gameObject, 0.1f);
+            Destroy(gameObject);
         }
     }
 }

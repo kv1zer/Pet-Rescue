@@ -52,11 +52,5 @@ namespace PetRescue
             Model.Play("Fear", 1f);
             Game.UI.Toast("Ой! Тут кто-то невидимый!");
         }
-
-        public override void OnTreat(Treat treat)
-        {
-            if (State == PetState.Hidden)
-                StartAction(GoEat(treat));
-        }
     }
 }

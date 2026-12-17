@@ -8,12 +8,12 @@ namespace PetRescue
 {
     /// <summary>
     /// The surfaces ARCore found: floors and tables (where things stand) and walls.
-    /// Every plane gets a visible dotted mesh and a physics collider.
+    /// Every plane gets a visible dotted mesh.
     /// Without AR it builds a virtual room instead (editor, unsupported phones).
     /// </summary>
     public class SurfaceProvider : MonoBehaviour
     {
-        class Area
+        public class Area
         {
             public Transform Transform;
             public Vector2[] Polygon;
@@ -24,8 +24,14 @@ namespace PetRescue
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
         ARPlaneManager planeManager;
+        ARRaycastManager raycasts;
+        readonly List<ARRaycastHit> hits = new();
         readonly List<Area> virtualAreas = new();
         readonly List<Area> cache = new();
+        readonly List<Area> walls = new();
+        public IReadOnlyList<Area> Ground => Areas();
+        public IReadOnlyList<Area> Walls { get { Areas(); return walls; } }
+        const PlaneDetectionMode Room = PlaneDetectionMode.Horizontal | PlaneDetectionMode.Vertical;
         int cacheFrame = -1;
         bool fallback;
         Camera cam;
@@ -34,18 +40,25 @@ namespace PetRescue
         public bool IsDetecting => planeManager != null && planeManager.subsystem?.running == true;
         public int HorizontalCount => Areas().Count;
 
-        /// <summary>How many walls (vertical planes) have been found.</summary>
-        public int WallCount
+        public void StartScanning()
         {
-            get
-            {
-                int count = 0;
-                if (planeManager != null)
-                    foreach (var plane in planeManager.trackables)
-                        if (plane.alignment == PlaneAlignment.Vertical && plane.subsumedBy == null)
-                            count++;
-                return count;
-            }
+            if (fallback || planeManager == null)
+                return;
+            planeManager.requestedDetectionMode = Room;
+            planeManager.enabled = true;
+            ShowPlanes(true);
+        }
+
+        // Test the feet and the head, not just the pivot at ground level.
+        public bool InView(Vector3 feet, float height = 0.32f, float radius = 0.12f)
+        {
+            var a = cam.WorldToViewportPoint(feet);
+            var b = cam.WorldToViewportPoint(feet + Vector3.up * height);
+            if (Mathf.Min(a.z, b.z) <= cam.nearClipPlane + radius)
+                return false;
+            float margin = Mathf.Abs(cam.WorldToViewportPoint(feet + cam.transform.right * radius).x - a.x);
+            return a.x > margin + 0.04f && a.x < 0.96f - margin
+                && a.y > 0.14f && b.y < 0.87f;
         }
 
         /// <summary>Extra rule for where a pet may walk (e.g. not into a prop). Set by the game.</summary>
@@ -57,10 +70,11 @@ namespace PetRescue
         void Awake()
         {
             cam = Camera.main;
+            raycasts = FindFirstObjectByType<ARRaycastManager>();
             planeManager = FindFirstObjectByType<ARPlaneManager>();
             if (planeManager != null)
             {
-                planeManager.requestedDetectionMode = PlaneDetectionMode.Horizontal | PlaneDetectionMode.Vertical;
+                planeManager.requestedDetectionMode = Room;
                 planeManager.trackablesChanged.AddListener(OnPlanesChanged);
             }
             ShowPlanes(true);
@@ -82,8 +96,7 @@ namespace PetRescue
                 var renderer = plane.gameObject.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial = GameAssets.Plane;
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
-                plane.gameObject.AddComponent<MeshCollider>(); // physics: apples land on the real floor
-                plane.gameObject.AddComponent<ARPlaneMeshVisualizer>(); // keeps mesh and collider in sync with the plane
+                plane.gameObject.AddComponent<ARPlaneMeshVisualizer>(); // keeps mesh in sync with the plane
             }
         }
 
@@ -99,6 +112,7 @@ namespace PetRescue
                 return cache;
             cacheFrame = Time.frameCount;
             cache.Clear();
+            walls.Clear();
 
             if (fallback)
             {
@@ -110,9 +124,10 @@ namespace PetRescue
 
             foreach (var plane in planeManager.trackables)
             {
-                if (plane.subsumedBy != null || plane.trackingState == TrackingState.None
-                    || plane.alignment != PlaneAlignment.HorizontalUp)
+                if (plane.subsumedBy != null || plane.trackingState != TrackingState.Tracking
+                    || (plane.alignment != PlaneAlignment.HorizontalUp && plane.alignment != PlaneAlignment.Vertical))
                     continue;
+                var destination = plane.alignment == PlaneAlignment.Vertical ? walls : cache;
                 var boundary = plane.boundary;
                 if (boundary.IsCreated && boundary.Length >= 3)
                 {
@@ -122,7 +137,7 @@ namespace PetRescue
                     var area = MakeArea(plane.transform, polygon);
                     if (area.Size > 0.001f)
                     {
-                        cache.Add(area);
+                        destination.Add(area);
                         continue;
                     }
                 }
@@ -130,7 +145,7 @@ namespace PetRescue
                 // Bounds can be available a few frames before the polygon.
                 Vector2 extents = plane.extents;
                 if (extents.x > 0.01f && extents.y > 0.01f)
-                    cache.Add(MakeArea(plane.transform, Rectangle(plane.centerInPlaneSpace, extents)));
+                    destination.Add(MakeArea(plane.transform, Rectangle(plane.centerInPlaneSpace, extents)));
             }
             return cache;
         }
@@ -197,7 +212,7 @@ namespace PetRescue
                 if (!Inside(chosen.Polygon, local))
                     continue;
                 var p = chosen.Transform.TransformPoint(new Vector3(local.x, 0f, local.y));
-                if (UnderFurniture(p, chosen))
+                if (UnderFurniture(p, chosen) || !CanReach(cam.transform.position, p))
                     continue;
                 position = p;
                 return true;
@@ -245,11 +260,38 @@ namespace PetRescue
             return Mathf.Abs(local.y) < 0.2f && Inside(area.Polygon, new Vector2(local.x, local.z));
         });
 
-        /// <summary>Is this a free spot on a surface: on it, not under a table, not blocked?</summary>
+        /// <summary>Reject paths through detected walls and positions too close to them.</summary>
+        public bool CanReach(Vector3 from, Vector3 to, float padding = 0.12f)
+        {
+            foreach (var wall in Walls)
+            {
+                var t = wall.Transform;
+                var normal = t.up;
+                float a = Vector3.Dot(from - t.position, normal);
+                float b = Vector3.Dot(to - t.position, normal);
+                if (a * b > 0f && Mathf.Abs(b) > padding)
+                    continue;
+                // Project the scanned wall down to the floor, even if its base is hidden.
+                var cross = Vector3.Lerp(from, to, Mathf.InverseLerp(a, b, 0f));
+                var axis = Vector3.Cross(Vector3.up, normal).normalized;
+                float offset = Vector3.Dot(cross - t.position, axis);
+                float lo = float.PositiveInfinity, hi = float.NegativeInfinity;
+                foreach (var p in wall.Polygon)
+                {
+                    float x = Vector3.Dot(t.TransformVector(p.x, 0, p.y), axis);
+                    lo = Mathf.Min(lo, x);
+                    hi = Mathf.Max(hi, x);
+                }
+                if (offset >= lo - padding && offset <= hi + padding)
+                    return false;
+            }
+            return true;
+        }
+
         public bool IsFreeSpot(Vector3 point)
         {
             var area = AreaUnder(point);
-            return area != null && !UnderFurniture(point, area) && (IsBlocked == null || !IsBlocked(point));
+            return area != null && CanReach(cam.transform.position, point) && !UnderFurniture(point, area) && (IsBlocked == null || !IsBlocked(point));
         }
 
         static float DistanceToPolygon(Vector2[] polygon, Vector2 p)
@@ -274,7 +316,7 @@ namespace PetRescue
                 var offset = Random.insideUnitCircle * radius;
                 var p = home.Transform.TransformPoint(home.Transform.InverseTransformPoint(origin) + new Vector3(offset.x, 0f, offset.y));
                 p.y = home.Transform.position.y;
-                if (IsFreeSpot(p))
+                if (IsFreeSpot(p) && InView(p))
                 {
                     position = p;
                     return true;
@@ -285,6 +327,39 @@ namespace PetRescue
         }
 
         public bool RaycastScreen(Vector2 screenPoint, out Vector3 hit)
+        {
+            if (!fallback && raycasts != null && raycasts.isActiveAndEnabled &&
+                raycasts.Raycast(screenPoint, hits, TrackableType.PlaneWithinPolygon))
+            {
+                foreach (var result in hits)
+                {
+                    if (result.trackable is ARPlane plane && plane.alignment == PlaneAlignment.HorizontalUp
+                        && plane.trackingState == TrackingState.Tracking && plane.subsumedBy == null)
+                    {
+                        hit = result.pose.position;
+                        return CanReach(cam.transform.position, hit);
+                    }
+                }
+            }
+            return ProjectScreen(screenPoint, out hit);
+        }
+
+        // A narrow patch of floor can be visible without touching the exact centre pixel.
+        public bool HasVisibleSurface()
+        {
+            for (int row = 0; row < 4; row++)
+                for (int col = 0; col < 5; col++)
+                {
+                    var screen = new Vector2((0.2f + col * 0.15f) * Screen.width,
+                        (0.22f + row * 0.12f) * Screen.height);
+                    if (ProjectScreen(screen, out var point) && InView(point))
+                        return true;
+                }
+            return false;
+        }
+
+        // Use cached polygons for bulk spawn queries instead of calling ARCore in a loop.
+        public bool ProjectScreen(Vector2 screenPoint, out Vector3 hit)
         {
             var ray = cam.ScreenPointToRay(screenPoint);
             float best = float.MaxValue;
@@ -301,7 +376,7 @@ namespace PetRescue
                 best = distance;
                 hit = point;
             }
-            return best < float.MaxValue;
+            return best < float.MaxValue && CanReach(cam.transform.position, hit);
         }
 
         static bool Inside(Vector2[] polygon, Vector2 p)
@@ -328,7 +403,11 @@ namespace PetRescue
             fallback = true;
             cacheFrame = -1;
             if (planeManager != null)
+            {
+                foreach (var plane in planeManager.trackables)
+                    plane.gameObject.SetActive(false);
                 planeManager.enabled = false;
+            }
             var room = new GameObject("VirtualRoom").transform;
 
             ModelBuilder.Solid(room, PrimitiveType.Cube, new Vector3(0f, -0.01f, 0f), new Vector3(7f, 0.02f, 7f), new Color(0.82f, 0.68f, 0.52f));

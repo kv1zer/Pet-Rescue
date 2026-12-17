@@ -13,7 +13,7 @@ namespace PetRescue
 
         Vector3 circleCenter;
         float angle;
-        float radius;
+        const float RadiusOfFlight = 0.22f;
         float groundY;
         float speed = 0.6f;
         float fleeCooldown;
@@ -25,55 +25,19 @@ namespace PetRescue
 
         protected override void OnSpawned()
         {
-            groundY = transform.position.y;
-            PickCircle(transform.position);
+            var ground = transform.position;
+            groundY = ground.y;
+            circleCenter = ground + Vector3.up * 0.85f;
+            while (circleCenter.y > groundY + 0.25f && !InFrame(circleCenter))
+                circleCenter.y -= 0.1f;
             transform.position = CirclePoint();
         }
 
-        void PickCircle(Vector3 ground)
+        Vector3 CirclePoint()
         {
-            // Spots are chosen far from the player, often near an edge of the floor:
-            // slide the circle inward to where a full circle fits.
-            float wanted = Random.Range(0.35f, 0.6f);
-            float best = FittingRadius(ground, wanted);
-            for (int i = 0; i < 12 && best < wanted; i++)
-            {
-                if (!Game.Surfaces.TrySampleNear(ground, 1.2f, out var candidate))
-                    continue;
-                float r = FittingRadius(candidate, wanted);
-                if (r > best)
-                {
-                    best = r;
-                    ground = candidate;
-                }
-            }
-
-            groundY = ground.y;
-            circleCenter = ground + Vector3.up * Random.Range(1.1f, 1.5f);
-            radius = best;
-            angle = Random.Range(0f, Mathf.PI * 2f);
+            var point = circleCenter + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * RadiusOfFlight;
+            return InFrame(point) && Game.Surfaces.IsOverSurface(point) && Game.Surfaces.CanReach(circleCenter, point) ? point : circleCenter;
         }
-
-        // The whole flight circle must stay above the scanned floor, or the bird
-        // would fly through walls (real ones in AR, virtual ones without AR).
-        float FittingRadius(Vector3 ground, float wanted)
-        {
-            for (float r = wanted; r >= 0.15f; r -= 0.1f)
-            {
-                bool fits = true;
-                for (int i = 0; i < 8 && fits; i++)
-                {
-                    float a = i / 8f * Mathf.PI * 2f;
-                    var p = ground + new Vector3(Mathf.Cos(a), 0.05f, Mathf.Sin(a)) * r;
-                    fits = Game.Surfaces.IsOverSurface(p);
-                }
-                if (fits)
-                    return r;
-            }
-            return 0f; // no room to circle: hover in place
-        }
-
-        Vector3 CirclePoint() => circleCenter + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radius;
 
         protected override void Update()
         {
@@ -93,7 +57,7 @@ namespace PetRescue
                 if (Time.time - FoundTime > FoundPatience)
                 {
                     ReturnToHidden(0.4f);
-                    Flee("Чирик заскучал и улетел!");
+                    Flee("Чирик снова кружит рядом!");
                 }
                 return;
             }
@@ -106,7 +70,9 @@ namespace PetRescue
 
             angle += dt * 0.45f;
             var target = CirclePoint();
-            transform.position = Vector3.MoveTowards(transform.position, target, speed * dt);
+            var next = Vector3.MoveTowards(transform.position, target, speed * dt);
+            if ((InFrame(next) || !InFrame(transform.position)) && Game.Surfaces.CanReach(transform.position, next))
+                transform.position = next;
             speed = Mathf.MoveTowards(speed, 0.6f, dt * 0.5f);
             var dir = target - transform.position;
             dir.y = 0f;
@@ -118,14 +84,13 @@ namespace PetRescue
         {
             fleeCooldown = Time.time + 4f;
             SetReveal(0f);
-            Vector3 spot = Game.FindSpot(1.8f, 0.4f, reserve: false);
-            PickCircle(spot);
+            angle += Mathf.PI;
             speed = 2f;
             PlayVoice();
             Fx.Puff(Center);
             Game.UI.Toast(message);
         }
 
-        public override void OnTreat(Treat treat) { } // birds don't care about apples
+        public override bool AcceptsApple => false;
     }
 }

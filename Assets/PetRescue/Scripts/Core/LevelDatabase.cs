@@ -17,7 +17,6 @@ namespace PetRescue
         public int Hints = 2;
         public float ThreeStarSeconds = 120f;
         public float TwoStarSeconds = 240f;
-        public float MinArea = 1.2f;
     }
 
     /// <summary>The story: five chapters plus endless free play.</summary>
@@ -53,7 +52,6 @@ namespace PetRescue
                 Props = new[] { PropKind.Box },
                 Treats = 3, Hints = 3,
                 ThreeStarSeconds = 90f, TwoStarSeconds = 200f,
-                MinArea = 0.8f,
             },
             new ChapterDef
             {
@@ -87,12 +85,12 @@ namespace PetRescue
                 {
                     "Слышишь шорох? Ондатрёнок Шуршик засел в кусте и не хочет выходить.",
                     "Ондатры обожают яблоки. Брось угощение рядом с кустом.",
-                    "А птичка Чирик кружит под потолком. Смотри выше и не подходи резко, а то спугнёшь!",
+                    "А птичка Чирик кружит над полом. Следи за ним и не подходи резко, а то спугнёшь!",
                 },
                 Tips = new[]
                 {
                     "Шуршик выйдет из куста только ради яблока",
-                    "Чирик летает высоко: подними телефон",
+                    "Чирик кружит над поверхностью",
                 },
                 Outro = new[]
                 {
@@ -155,7 +153,6 @@ namespace PetRescue
                 Boss = true,
                 Treats = 4, Hints = 3,
                 ThreeStarSeconds = 240f, TwoStarSeconds = 420f,
-                MinArea = 1.5f,
             },
         };
 

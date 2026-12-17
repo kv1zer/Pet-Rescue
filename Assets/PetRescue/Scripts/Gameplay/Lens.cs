@@ -21,6 +21,7 @@ namespace PetRescue
         {
             warmth = 0f;
             Target = null;
+            nextTooFarTip = 0f;
         }
 
         public void Tick(float dt)
@@ -42,7 +43,7 @@ namespace PetRescue
                     continue;
                 Vector3 to = pet.Center - eye;
                 float distance = to.magnitude;
-                if (distance < 0.01f)
+                if (distance < 0.01f || !game.Surfaces.CanReach(eye, pet.Center, 0f))
                     continue;
                 float angle = Vector3.Angle(forward, to);
 
@@ -137,7 +138,7 @@ namespace PetRescue
         void HandleTap(Vector2 screenPoint)
         {
             var picked = InputUtil.PickObject(game.Cam, screenPoint, 0.04f);
-            if (picked is Pet pet)
+            if (picked is Pet pet && game.Surfaces.CanReach(game.Cam.transform.position, pet.Center, 0f))
                 pet.OnTapped();
             else if (picked == null)
                 GameAudio.Instance.Play("tap", 0.3f);

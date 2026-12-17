@@ -6,7 +6,11 @@ namespace PetRescue
     [Serializable]
     public class SaveData
     {
+#if UNITY_EDITOR
+        public static string Key { get; set; } = "PetRescue.Save";
+#else
         const string Key = "PetRescue.Save";
+#endif
 
         public int unlocked = 1;
         public int[] stars = new int[LevelDatabase.Chapters.Length];

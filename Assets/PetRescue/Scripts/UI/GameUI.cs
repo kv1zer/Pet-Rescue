@@ -29,6 +29,7 @@ namespace PetRescue
         int storyIndex;
         Action storyDone;
 
+        Text trackingWarning;
         Image scanFill;
         Text scanHint;
         Button scanGo;
@@ -245,7 +246,7 @@ namespace PetRescue
                 "<b>3.</b> Наведи кружок линзы на зверька и держи, пока он не проявится.\n\n" +
                 "<b>4.</b> Коснись проявившегося зверька, и он снова станет цветным!\n\n" +
                 "<b>5.</b> Угощение выманивает спрятавшихся, подсказка показывает направление. Коснись укрытия, чтобы проверить его.\n\n" +
-                "<b>6.</b> Укрытие можно двигать пальцем по полу, крутить двумя пальцами и менять размер щипком. Задержи палец на яблоке, чтобы убрать его.\n\n" +
+                "<b>6.</b> Укрытие можно двигать пальцем по полу, крутить двумя пальцами и менять размер щипком (кроме коробки). Задержи палец на яблоке, чтобы убрать его.\n\n" +
                 "<b>7.</b> Чем быстрее найдёшь всех, тем больше звёзд.",
                 42, UIKit.Ink, TextAnchor.UpperLeft);
             UIKit.Fit(body, 28);
@@ -280,7 +281,7 @@ namespace PetRescue
             scanning = MakeScreen("Scanning", Color.clear);
             var card = UIKit.Panel(scanning.transform, "Card", new Color(1f, 0.965f, 0.9f, 0.93f));
             UIKit.Row(card.rectTransform, 1f, -24f, 330f, M);
-            var title = UIKit.Label(card.transform, "Кисточка осматривает комнату", 48, UIKit.Ink, style: FontStyle.Bold);
+            var title = UIKit.Label(card.transform, "План комнаты", 48, UIKit.Ink, style: FontStyle.Bold);
             UIKit.Fit(title, 34);
             UIKit.Row(title.rectTransform, 1f, -28f, 70f, 32f);
             scanHint = UIKit.Label(card.transform, "", 38, UIKit.Ink);
@@ -294,6 +295,11 @@ namespace PetRescue
             scanFill.type = Image.Type.Filled;
             scanFill.fillMethod = Image.FillMethod.Horizontal;
 
+            var map = UIKit.Panel(scanning.transform, "План комнаты", UIKit.Paper);
+            UIKit.Place(map.rectTransform, Vector2.up, new Vector2(M, -370), new Vector2(260, 260), Vector2.up);
+            var view = UIKit.Fill(UIKit.Rect(map.transform, "Границы")).gameObject.AddComponent<RoomMap>();
+            view.raycastTarget = false;
+
             scanGo = UIKit.Button(scanning.transform, "Начать поиски!", UIKit.Coral, () =>
             {
                 if (scanReady)
@@ -302,6 +308,9 @@ namespace PetRescue
                     Toast("Сначала поводи телефоном над полом");
             }, 54);
             UIKit.Row((RectTransform)scanGo.transform, 0f, BottomY + PrimaryH + Gap, PrimaryH, M);
+            var retry = UIKit.Button(scanning.transform, "Сканировать заново", UIKit.Teal,
+                () => game.RetryScan(), 38);
+            UIKit.Row((RectTransform)retry.transform, 0f, BottomY + 2f * (PrimaryH + Gap), PrimaryH, M);
             var virtualButton = UIKit.Button(scanning.transform, "Играть без AR", UIKit.Teal,
                 () => scanVirtualAction?.Invoke(), 42);
             UIKit.Row((RectTransform)virtualButton.transform, 0f, BottomY, PrimaryH, M);
@@ -328,6 +337,11 @@ namespace PetRescue
                 game.SetPaused(true);
             }, 46);
             UIKit.Place((RectTransform)pause.transform, new Vector2(1f, 0.5f), new Vector2(-pad, 0f), new Vector2(pauseSize, pauseSize), new Vector2(1f, 0.5f));
+
+            trackingWarning = UIKit.Label(t, "Верни камеру к знакомому участку комнаты", 38, Color.white);
+            UIKit.Row(trackingWarning.rectTransform, 1f, -210f, 105f, M);
+            trackingWarning.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2, -2);
+            ShowTrackingWarning(false);
 
             reticle = UIKit.Rect(t, "Reticle");
             UIKit.Place(reticle, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(230f, 230f));
@@ -484,6 +498,11 @@ namespace PetRescue
         public void HideAll()
         {
             SetVirtualMove(0f);
+            toasts.Clear();
+            toastCurrent = null;
+            toastUntil = 0;
+            if (toastGroup != null)
+                toastGroup.alpha = 0;
             foreach (var screen in new[] { message, menu, chapters, album, howTo, story, scanning, hud, complete, confirm })
                 screen.SetActive(false);
         }
@@ -639,6 +658,8 @@ namespace PetRescue
         }
 
         // ------------------------------------------------------------ HUD
+
+        public void ShowTrackingWarning(bool show) => trackingWarning.gameObject.SetActive(show);
 
         public void ShowHud(string title)
         {

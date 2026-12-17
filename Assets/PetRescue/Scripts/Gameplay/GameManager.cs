@@ -41,10 +41,13 @@ namespace PetRescue
         ARSession arSession;
         ARAnchorManager anchors;
         bool paused;
+        bool trackingLost;
+        public bool IsPaused => paused || trackingLost;
         ChapterDef chapter;
         int chapterIndex;
         bool freePlay;
         int rescued, total, treats, hints;
+        Treat apple;
         float timer;
         bool bossDefeated;
         Pet hintTarget;
@@ -177,11 +180,21 @@ namespace PetRescue
         public void SetPaused(bool value)
         {
             paused = value;
-            Time.timeScale = value ? 0f : 1f;
+            Time.timeScale = IsPaused ? 0f : 1f;
+        }
+
+        void SetTrackingLost(bool lost)
+        {
+            if (trackingLost == lost)
+                return;
+            trackingLost = lost;
+            UI.ShowTrackingWarning(lost);
+            SetPaused(paused);
         }
 
         public void ShowMenu()
         {
+            SetTrackingLost(false);
             SetPaused(false);
             StopAllCoroutines();
             ClearLevel();
@@ -218,12 +231,23 @@ namespace PetRescue
             UI.ShowStory(def.Intro, () => StartCoroutine(ScanThenPlay()));
         }
 
+        public void RetryScan()
+        {
+            if (IsPlaying || Surfaces.IsFallback || arSession == null)
+                return;
+            arSession.enabled = true;
+            if (arSession.subsystem != null)
+                arSession.Reset();
+            Surfaces.StartScanning();
+            UI.Toast("Сканирование начато заново. Смести телефон в сторону на 20–30 см");
+        }
+
         IEnumerator ScanThenPlay()
         {
-            Surfaces.ShowPlanes(true);
+            Surfaces.StartScanning();
             bool go = false;
             bool virtualRoom = false;
-            float startedAt = Time.unscaledTime;
+            const float requiredArea = 0.35f;
             UI.ShowScanning(() => go = true, () => virtualRoom = true);
             while (!Surfaces.IsFallback)
             {
@@ -235,16 +259,19 @@ namespace PetRescue
 
                 float area = Surfaces.TotalArea();
                 bool tracking = Surfaces.IsDetecting && ARSession.state == ARSessionState.SessionTracking;
-                bool smallerArea = Time.unscaledTime - startedAt >= 12f && area >= chapter.MinArea * 0.55f;
-                bool ready = tracking && (area >= chapter.MinArea || smallerArea);
+                bool ready = tracking && area >= requiredArea;
                 if (go && ready)
-                    break;
+                {
+                    if (Surfaces.HasVisibleSurface())
+                        break;
+                    UI.Toast("Наклони телефон вниз, чтобы видеть отмеченный пол или стол");
+                }
                 go = false;
 
                 string hint = ScanHint(tracking, ready, area);
                 if (tracking)
-                    hint += $"\nПоверхностей: {Surfaces.HorizontalCount} · {area:0.00} м²";
-                float progress = tracking ? Mathf.Clamp01(area / chapter.MinArea) : 0f;
+                    hint += $"\n<color=#167B77>Пол и столы: {area:0.00} м²</color>   <color=#BF4940>Стен: {Surfaces.Walls.Count}</color>";
+                float progress = tracking ? Mathf.Clamp01(area / requiredArea) : 0f;
                 UI.SetScanProgress(ready ? 1f : progress, ready, hint);
                 yield return null;
             }
@@ -264,11 +291,13 @@ namespace PetRescue
         string ScanHint(bool tracking, bool ready, float area)
         {
             if (ready)
-                return "Поверхность найдена. Можно начинать";
-            if (tracking && area >= 0.15f)
+                return Surfaces.Walls.Count == 0
+                    ? "Пол найден. Медленно осмотри стены по кругу"
+                    : "Проверь границы на плане и наведи камеру на пол";
+            if (tracking && area > 0f)
                 return "Наведи камеру на соседний участок пола или стол";
             if (tracking)
-                return "Медленно води камерой над полом. На однотонной поверхности поможет ковёр или лист с рисунком.";
+                return "Направь камеру вниз и смести телефон вбок на 20–30 см над полом с рисунком.";
             if (!HasCameraAccess())
                 return "Разреши доступ к камере в настройках телефона";
             return ARSession.notTrackingReason switch
@@ -288,6 +317,7 @@ namespace PetRescue
             if (levelRoot != null)
                 foreach (Transform child in levelRoot)
                     Destroy(child.gameObject); // the Level object stays in the scene, only its content goes
+            apple = null;
             IsPlaying = false;
             Pets.Clear();
             props.Clear();
@@ -295,6 +325,7 @@ namespace PetRescue
             captives.Clear();
             bossDefeated = false;
             hintTarget = null;
+            hintUntil = 0f;
             lens?.ResetState();
         }
 
@@ -359,10 +390,10 @@ namespace PetRescue
             foreach (float turn in new[] { 0f, 45f, -45f, 90f, -90f, 135f, -135f, 180f })
             {
                 var spot = prop.transform.position + Quaternion.Euler(0f, turn, 0f) * away * distance;
-                if (Surfaces.IsFreeSpot(spot))
+                if (Surfaces.IsFreeSpot(spot) && Surfaces.InView(spot))
                     return spot;
             }
-            return prop.transform.position + away * distance;
+            return FindSpot(0.5f, 0.2f, reserve: false);
         }
 
         /// <summary>Pets must not walk into props.</summary>
@@ -370,8 +401,7 @@ namespace PetRescue
             props.Exists(p => p != null && Flat(point - p.transform.position).magnitude < p.Radius + 0.05f);
 
         /// <summary>
-        /// Best of 30 random surface points: far from the player and from everything
-        /// already placed, so pets end up spread around the room.
+        /// Prefer visible points, then maximize clearance between objects.
         /// </summary>
         /// <param name="reserve">Remember the spot so later spawns keep away from it.</param>
         public Vector3 FindSpot(float minFromCamera, float minSeparation, bool reserve = true)
@@ -380,9 +410,11 @@ namespace PetRescue
             Vector3 best = eye + Flat(Cam.transform.forward).normalized * 1.5f; // fallback: in front of the player
             best.y = Surfaces.FloorHeight();
             float bestScore = float.MinValue;
-            for (int i = 0; i < 30; i++)
+            for (int i = 0; i < 64; i++)
             {
-                if (!Surfaces.TrySample(out var p) || InsideProp(p))
+                Vector2 screen = new Vector2(Random.Range(0.16f, 0.84f) * Screen.width,
+                    Random.Range(0.22f, 0.73f) * Screen.height);
+                if (!Surfaces.ProjectScreen(screen, out var p) && !Surfaces.TrySample(out p))
                     continue;
                 float fromCamera = Flat(p - eye).magnitude;
                 float separation = 3f;
@@ -390,6 +422,8 @@ namespace PetRescue
                     separation = Mathf.Min(separation, Vector3.Distance(o, p));
 
                 float score = Mathf.Min(separation, 2f) + Mathf.Min(fromCamera, 3f) * 0.5f + Random.value * 0.5f;
+                if (Surfaces.InView(p)) score += 30f;
+                if (InsideProp(p)) score -= 20f;
                 if (fromCamera < minFromCamera) score -= 2f;
                 if (separation < minSeparation) score -= 2f;
                 if (score > bestScore)
@@ -409,7 +443,10 @@ namespace PetRescue
 
         void Update()
         {
-            if (!IsPlaying || paused)
+            if (!IsPlaying)
+                return;
+            SetTrackingLost(!Surfaces.IsFallback && ARSession.state != ARSessionState.SessionTracking);
+            if (IsPaused)
                 return;
             timer += Time.deltaTime;
             UI.SetTimer(timer);
@@ -429,7 +466,7 @@ namespace PetRescue
         /// <summary>Drops an apple where the lens points; hidden pets nearby come out to eat it.</summary>
         public void ThrowTreat()
         {
-            if (!IsPlaying || treats <= 0)
+            if (!IsPlaying || IsPaused || treats <= 0)
                 return;
             if (!Surfaces.RaycastScreen(new Vector2(Screen.width, Screen.height) * 0.5f, out var point))
             {
@@ -438,34 +475,63 @@ namespace PetRescue
                 return;
             }
 
-            var treat = ModelBuilder.BuildTreat(levelRoot);
-            treat.Drop(point);
-            GameAudio.Instance.Play("whoosh", 0.6f);
-            var lured = Pets.FindAll(p => p != null && p.State == PetState.Hidden
-                && Vector3.Distance(p.transform.position, point) < (p.Prop != null ? 2.5f : 2f));
-            foreach (var pet in lured)
-                pet.OnTreat(treat);
-
-            if (lured.Count == 0)
+            if (!Surfaces.IsFreeSpot(point))
             {
-                Destroy(treat.gameObject, 1.5f); // a miss costs nothing
-                UI.Toast("Рядом никого нет, яблоко вернулось. Брось поближе к укрытию");
+                UI.Toast("Выбери свободное место рядом с укрытием");
                 return;
             }
-            treats--;
-            // Шуршик leaves his bush only for an apple, so never run out while he is inside.
-            if (treats == 0 && Pets.Exists(p => p is HedgehogPet h && h.IsInside))
+
+            var nearest = FindHungryPet(point);
+            if (nearest == null)
             {
-                treats = 1;
-                UI.Toast("Кисточка нарисовала ещё одно яблоко!");
+                UI.Toast("Рядом нет желающих. Яблоко осталось у тебя");
+                return;
             }
+
+            if (apple != null)
+                Destroy(apple.gameObject);
+            apple = ModelBuilder.BuildTreat(levelRoot);
+            apple.Drop(point);
+            GameAudio.Instance.Play("whoosh", 0.6f);
+            nearest.OnTreat(apple);
+        }
+
+        Pet FindHungryPet(Vector3 point)
+        {
+            Pet nearest = null;
+            float best = float.MaxValue;
+            foreach (var pet in Pets)
+            {
+                if (pet == null || !pet.AcceptsApple || pet.State != PetState.Hidden)
+                    continue;
+                float distance = Vector3.Distance(pet.transform.position, point);
+                if (distance > (pet.Prop != null ? 2.5f : 2f) || !Surfaces.CanReach(pet.transform.position, point))
+                    continue;
+                if (pet is HedgehogPet h && h.IsInside)
+                    return pet;
+                if (distance >= best)
+                    continue;
+                best = distance;
+                nearest = pet;
+            }
+            return nearest;
+        }
+
+        public void AppleEaten(Treat eaten)
+        {
+            if (eaten != apple)
+                return;
+            apple = null;
+            treats--;
+            if (treats == 0 && Pets.Exists(p => p is HedgehogPet h && h.IsInside))
+                treats = 1;
             RefreshHud();
         }
 
         /// <summary>Shows an arrow to the nearest pet that is not rescued yet.</summary>
         public void UseHint()
         {
-            if (!IsPlaying || hints <= 0)
+            if (!IsPlaying || IsPaused || hints <= 0)
                 return;
             Pet nearest = null;
             foreach (var pet in Pets)
@@ -500,8 +566,7 @@ namespace PetRescue
 
         public void OnPetRescued(Pet pet)
         {
-            Pets.Remove(pet);
-            if (!pet.CountsAsPet)
+            if (!Pets.Remove(pet) || !pet.CountsAsPet)
                 return;
             rescued++;
             Save.rescued[(int)pet.Species]++;
@@ -524,6 +589,7 @@ namespace PetRescue
         {
             if (!IsPlaying || rescued < total || (chapter.Boss && !bossDefeated))
                 return;
+            apple = null;
             IsPlaying = false;
             StartCoroutine(CompleteRoutine());
         }

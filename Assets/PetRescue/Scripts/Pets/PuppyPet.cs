@@ -16,11 +16,5 @@ namespace PetRescue
             if (Game.Surfaces.TrySampleNear(transform.position, 0.9f, out var target))
                 StartAction(WalkTo(target, 0.3f));
         }
-
-        public override void OnTreat(Treat treat)
-        {
-            if (State == PetState.Hidden)
-                StartAction(GoEat(treat));
-        }
     }
 }

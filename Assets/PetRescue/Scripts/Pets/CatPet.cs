@@ -5,7 +5,7 @@ namespace PetRescue
 {
     /// <summary>
     /// Мурка: hides behind a prop on the far side from the player, and the first
-    /// time she is half-revealed she usually bolts to another hiding place.
+    /// time she is half-revealed she usually bolts to a nearby spot.
     /// A treat or a poke at her prop brings her out.
     /// </summary>
     public class CatPet : Pet
@@ -23,26 +23,14 @@ namespace PetRescue
 
         void Flee()
         {
-            ReturnToHidden(0f);
-            var old = Prop;
+            if (!Game.Surfaces.TrySampleNear(transform.position, 0.45f, out var target))
+                return;
+            ReturnToHidden(0.25f);
             LeaveProp();
-            // A different hideout (or the open floor), never the same box again.
-            var hideout = Game.FindFreeProp(old, PropKind.Box, PropKind.Pillows, PropKind.Bucket);
-            Vector3 target;
-            if (hideout != null)
-            {
-                target = Game.BehindProp(hideout);
-                Prop = hideout;
-                hideout.Occupant = this;
-            }
-            else
-            {
-                target = Game.FindSpot(1.4f, 0.5f, reserve: false);
-            }
             Fx.Puff(Center);
             Model.Play("Fear", 0.5f);
             PlayVoice();
-            Game.UI.Toast("Мурка испугалась и убежала! Прислушайся, где мяукает…");
+            Game.UI.Toast("Мурка отпрыгнула! Она совсем рядом");
             StartAction(WalkTo(target, 1.1f));
         }
 
@@ -57,12 +45,8 @@ namespace PetRescue
 
         IEnumerator StepOut()
         {
-            var side = Vector3.Cross(Vector3.up, Cam.position - transform.position).normalized;
-            if (Random.value < 0.5f)
-                side = -side;
-            var target = transform.position + side * 0.45f;
-            if (Game.Surfaces.TrySampleNear(target, 0.15f, out var onSurface))
-                target = onSurface;
+            if (!Game.Surfaces.TrySampleNear(transform.position, 0.45f, out var target))
+                yield break;
             LeaveProp();
             yield return WalkTo(target, 0.8f);
         }
